@@ -53,7 +53,7 @@ class LearningResult:
 
 def learn(alphabet: Sequence[Hashable], membership: Callable[[Word], bool | None],
           find_counterexample: Callable[[Dfa], Sequence[Hashable] | None], *,
-          assume_prefix_closed: bool = True) -> LearningResult:
+          assume_prefix_closed: bool = True, single_accepting_sink: bool = False) -> LearningResult:
     """Learn a smallest DFA that agrees with an incomplete teacher.
 
     Args:
@@ -63,9 +63,13 @@ def learn(alphabet: Sequence[Hashable], membership: Callable[[Word], bool | None
             ``None`` if there is none. The ``find_cex`` method of an AALpy oracle can be used.
         assume_prefix_closed: Whether all extensions of a non-empty unknown word are unknown too.
             They are then not queried.
+        single_accepting_sink: Learn a smallest DFA among those with exactly one accepting state,
+            which has a self-loop for every symbol. Extensions of accepted words are then not
+            queried, as they must be accepted.
 
     Raises:
-        ValueError: If the alphabet has duplicates, or a counterexample is not one.
+        ValueError: If the alphabet has duplicates, a counterexample is not one, or a rejected word
+            extends an accepted one although ``single_accepting_sink`` is set.
     """
     letters = {symbol: letter for letter, symbol in enumerate(alphabet)}
     if len(letters) != len(alphabet):
@@ -74,7 +78,7 @@ def learn(alphabet: Sequence[Hashable], membership: Callable[[Word], bool | None
 
     start = time.perf_counter()
     learner = _core.Learner(len(symbols), lambda word: membership(tuple([symbols[letter] for letter in word])),
-                            assume_prefix_closed)
+                            assume_prefix_closed, single_accepting_sink)
     equivalence_queries = 0
     equivalence_time = 0.0
     while True:

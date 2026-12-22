@@ -11,7 +11,7 @@ class Learner:
     """The L#-square learner over the letters ``0 .. alphabet_size - 1``."""
 
     def __init__(self, alphabet_size: int, membership: Callable[[list[int]], bool | None],
-                 assume_prefix_closed: bool = True) -> None: ...
+                 assume_prefix_closed: bool = True, single_accepting_sink: bool = False) -> None: ...
     def build_hypothesis(self) -> Hypothesis:
         """Return a smallest DFA consistent with all observations; state 0 is initial."""
     def add_counterexample(self, word: Sequence[int]) -> None:

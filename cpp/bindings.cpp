@@ -64,12 +64,14 @@ NB_MODULE(_core, module) {
     nb::class_<Learner>(module, "Learner")
         .def(
             "__init__",
-            [](Learner* self, int alphabet_size, nb::callable membership, bool assume_prefix_closed) {
+            [](Learner* self, int alphabet_size, nb::callable membership, bool assume_prefix_closed,
+               bool single_accepting_sink) {
                 if (alphabet_size < 0) throw nb::value_error("alphabet_size must not be negative");
                 auto query = [membership](const Word& word) { return to_output(membership(word)); };
-                new (self) Learner(alphabet_size, query, solve, assume_prefix_closed);
+                new (self) Learner(alphabet_size, query, solve, assume_prefix_closed, single_accepting_sink);
             },
-            nb::arg("alphabet_size"), nb::arg("membership"), nb::arg("assume_prefix_closed") = true)
+            nb::arg("alphabet_size"), nb::arg("membership"), nb::arg("assume_prefix_closed") = true,
+            nb::arg("single_accepting_sink") = false)
         .def("build_hypothesis", &Learner::build_hypothesis)
         .def("add_counterexample", &Learner::add_counterexample, nb::arg("word"))
         .def_prop_ro("rounds", [](const Learner& self) { return self.statistics().rounds; })

@@ -23,10 +23,12 @@ int expansion_depth(int alphabet_size) {
 
 }  // namespace
 
-Learner::Learner(int alphabet_size, Membership membership, Solve solve, bool assume_prefix_closed)
-    : tree_(alphabet_size, assume_prefix_closed),
+Learner::Learner(int alphabet_size, Membership membership, Solve solve, bool assume_prefix_closed,
+                 bool single_accepting_sink)
+    : tree_(alphabet_size, assume_prefix_closed, single_accepting_sink),
       membership_(std::move(membership)),
       solve_(std::move(solve)),
+      single_accepting_sink_(single_accepting_sink),
       expansion_depth_(expansion_depth(alphabet_size)) {
     if (const Output output = query({}); output != Output::Unknown) tree_.set_known(0, output);
 }
@@ -37,8 +39,8 @@ Output Learner::query(const Word& word) {
     return membership_(word);
 }
 
-// The child of `node` that `word` leads to. It is queried if it is not stored yet, unless it is known
-// to be unknown; then there is none.
+// The child of `node` that `word` leads to. It is queried if it is not stored yet, unless its output
+// follows from that of `node`; then there is none.
 int Learner::observe_child(int node, const Word& word) {
     const int child = tree_.child(node, word.back());
     if (child != kNone || tree_.is_closed(node)) return child;
@@ -177,7 +179,7 @@ bool Learner::observe_suffix(int node, const Word& suffix) {
 // raise the bound.
 std::optional<Hypothesis> Learner::find_hypothesis() {
     const auto start = std::chrono::steady_clock::now();
-    if (!encoding_) encoding_.emplace(tree_, basis_, state_bound_);
+    if (!encoding_) encoding_.emplace(tree_, basis_, state_bound_, single_accepting_sink_);
     // The next hypothesis mostly differs from the last one only where new observations contradict it.
     auto hypothesis = encoding_->search(solve_, last_hypothesis_);
     if (hypothesis) {

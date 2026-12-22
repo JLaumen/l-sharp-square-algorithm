@@ -17,8 +17,11 @@ def learn_sample(sample, **options):
     return result
 
 
-def smallest_dfa_size(words, alphabet, limit):
-    """Find the size of a smallest DFA for labelled words by trying all transition functions."""
+def smallest_dfa_size(words, alphabet, limit, sink=False):
+    """Find the size of a smallest DFA for labelled words by trying all transition functions.
+
+    With ``sink``, exactly one state must be accepting and have only self-loops.
+    """
     for size in range(1, limit + 1):
         for table in itertools.product(range(size), repeat=size * len(alphabet)):
             outputs = {}
@@ -29,14 +32,24 @@ def smallest_dfa_size(words, alphabet, limit):
                 if outputs.setdefault(state, accepted) != accepted:
                     break
             else:
-                return size
+                if not sink or any(
+                        set(table[state * len(alphabet):(state + 1) * len(alphabet)]) == {state}
+                        and all(accepted == (other == state) for other, accepted in outputs.items())
+                        for state in range(size)):
+                    return size
     return None
 
 
-def random_dfa_sample(generator, alphabet, states, length, known, prefix_closed):
-    """Label words of up to ``length`` symbols by a random DFA and drop some of them."""
+def random_dfa_sample(generator, alphabet, states, length, known, prefix_closed, sink=False):
+    """Label words of up to ``length`` symbols by a random DFA and drop some of them.
+
+    With ``sink``, the last state is the only accepting one and has only self-loops.
+    """
     table = {(state, symbol): generator.randrange(states) for state in range(states) for symbol in alphabet}
     accepting = [generator.random() < 0.5 for _ in range(states)]
+    if sink:
+        accepting = [state == states - 1 for state in range(states)]
+        table.update({(states - 1, symbol): states - 1 for symbol in alphabet})
     words = {}
     for word in itertools.chain.from_iterable(itertools.product(alphabet, repeat=n) for n in range(length + 1)):
         if generator.random() < known and (not prefix_closed or not word or word[:-1] in words):
@@ -63,6 +76,55 @@ def test_wrong_prefix_closed_assumption(seed):
     generator = random.Random(seed)
     sample = random_dfa_sample(generator, ["a", "b"], 3, 5, 0.4, prefix_closed=False)
     assert learn_sample(sample).dfa.size == smallest_dfa_size(sample.words, "ab", 3)
+
+
+@pytest.mark.parametrize("prefix_closed", [True, False])
+@pytest.mark.parametrize("alphabet, states", [("ab", 4), ("abc", 3)])
+@pytest.mark.parametrize("seed", range(15))
+def test_single_accepting_sink(seed, alphabet, states, prefix_closed):
+    generator = random.Random(seed)
+    sample = random_dfa_sample(generator, list(alphabet), states, 4, generator.uniform(0.5, 1), prefix_closed, sink=True)
+    result = learn_sample(sample, assume_prefix_closed=prefix_closed, single_accepting_sink=True)
+    [sink] = [state for state in result.dfa.states if state.is_accepting]
+    assert all(target is sink for target in sink.transitions.values())
+    assert result.dfa.size == smallest_dfa_size(sample.words, alphabet, states, sink=True)
+
+
+def test_single_accepting_sink_without_accepted_words():
+    sample = Sample([("", False), ("a", False)])
+    assert learn_sample(sample).dfa.size == 1
+    assert learn_sample(sample, single_accepting_sink=True).dfa.size == 2
+
+
+def test_extensions_of_accepted_words_are_not_queried():
+    queries = []
+
+    def membership(word):
+        queries.append(word)
+        return "ab" in "".join(word)
+
+    learn(["a", "b"], membership, lambda dfa: None, single_accepting_sink=True)
+    assert ("a", "b") in queries
+    assert not any("ab" in "".join(word[:-1]) for word in queries)
+
+
+def test_rejected_extension_of_accepted_word():
+    """No DFA with a single accepting sink exists, so the learner must not keep searching."""
+    sample = Sample([("", False), ("a", True), ("ab", False)])
+    with pytest.raises(ValueError, match="extends an accepted word"):
+        learn_sample(sample, single_accepting_sink=True)
+
+
+def test_rejected_extension_is_found_first():
+    outputs = {(): False}
+    learner = _core.Learner(2, lambda word: outputs.get(tuple(word)), single_accepting_sink=True)
+    learner.build_hypothesis()
+    outputs[0, 0, 1] = False
+    learner.add_counterexample([0, 0, 1])
+    learner.build_hypothesis()
+    outputs[0, 0] = True
+    with pytest.raises(ValueError, match="extends an accepted word"):
+        learner.add_counterexample([0, 0])
 
 
 def test_unary_and_empty_alphabets():

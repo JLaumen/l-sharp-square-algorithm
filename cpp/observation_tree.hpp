@@ -36,12 +36,15 @@ enum class Output : std::int8_t { Rejecting = -1, Unknown = 0, Accepting = 1 };
 // If unknown outputs are prefix-closed, every extension of an unknown word is unknown as well.
 // Such extensions are not stored, unless a counterexample passes through them. The empty word is an
 // exception: its extensions are always queried.
+//
+// If accepted words are extension-closed, every extension of an accepted word is accepted as well. Such
+// extensions are not stored either, and an accepted word with a rejected extension is an error.
 class ObservationTree {
 public:
     static constexpr int kNone = -1;
     static constexpr int kEmptySuffix = 0;
 
-    ObservationTree(int alphabet_size, bool prefix_closed);
+    ObservationTree(int alphabet_size, bool prefix_closed, bool accepting_closed);
 
     int alphabet_size() const { return alphabet_size_; }
     int size() const { return static_cast<int>(nodes_.size()); }
@@ -53,7 +56,7 @@ public:
         const int row = nodes_[node].child_row;
         return row == kNone ? kNone : children_[static_cast<std::size_t>(row) * alphabet_size_ + letter];
     }
-    // Whether all missing descendants of the node are known to have an unknown output.
+    // Whether the outputs of all missing descendants of the node follow from the assumptions above.
     bool is_closed(int node) const { return nodes_[node].closed; }
     bool is_informative(int node) const { return nodes_[node].informative; }
     Word word(int node) const;
@@ -64,6 +67,7 @@ public:
 
     int add_child(int node, int letter, Output output);
     // Give a node with an unknown output a known one.
+    // Throws std::invalid_argument if accepted words are not extension-closed, contrary to the assumption.
     void set_known(int node, Output output);
 
     const IndexSet& apart_from(int node) const { return apart_[node]; }
@@ -97,10 +101,13 @@ private:
         return static_cast<std::uint64_t>(rest) * alphabet_size_ + letter;
     }
     void mark_informative(int node);
+    void check_accepting_closed(int node, Output output) const;
+    // Whether the node or a stored descendant has the given output.
+    bool leads_to(int node, Output target) const;
     bool compare_subtrees(int first, int second) const;
 
     int alphabet_size_;
-    bool prefix_closed_;
+    bool prefix_closed_, accepting_closed_;
     std::vector<Node> nodes_;
     std::vector<int> children_;
     std::vector<int> informative_nodes_, known_nodes_;

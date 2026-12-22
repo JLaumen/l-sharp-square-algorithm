@@ -37,12 +37,16 @@ struct Hypothesis {
 // different outputs after some suffix then exclude each other from a state by unit propagation,
 // without the transitions along the suffix being fixed. sig(s, w) is only created once nodes with
 // both outputs after w may map to s, since it cannot cause any propagation before.
+//
+// With `single_accepting_sink`, only DFAs with exactly one accepting state, which has a self-loop for
+// every letter, are considered.
 class DfaEncoding {
 public:
     // Runs the solver and returns its result, so that the host can prepare for a long call.
     using Solve = std::function<int(CaDiCaL::Solver&)>;
 
-    DfaEncoding(const ObservationTree& tree, const std::vector<int>& basis, int number_of_states);
+    DfaEncoding(const ObservationTree& tree, const std::vector<int>& basis, int number_of_states,
+                bool single_accepting_sink);
     DfaEncoding(const DfaEncoding&) = delete;
     DfaEncoding& operator=(const DfaEncoding&) = delete;
 

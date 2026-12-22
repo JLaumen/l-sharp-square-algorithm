@@ -23,9 +23,11 @@ public:
     using Membership = std::function<Output(const Word&)>;
     using Solve = DfaEncoding::Solve;
 
-    Learner(int alphabet_size, Membership membership, Solve solve, bool assume_prefix_closed);
+    // With `single_accepting_sink`, hypotheses have exactly one accepting state, which is never left.
+    Learner(int alphabet_size, Membership membership, Solve solve, bool assume_prefix_closed,
+            bool single_accepting_sink);
 
-    // A smallest DFA that is consistent with all observations.
+    // A smallest DFA (of the requested form) that is consistent with all observations.
     Hypothesis build_hypothesis();
     // Query a word on which the last hypothesis is wrong; throws std::invalid_argument if its output
     // is unknown or was observed before.
@@ -51,6 +53,7 @@ private:
     Membership membership_;
     Solve solve_;
     LearnerStatistics statistics_;
+    bool single_accepting_sink_;
     int expansion_depth_;
     std::vector<int> basis_;  // Basis node i is hypothesis state i. The nodes are pairwise apart.
     IndexSet basis_set_;

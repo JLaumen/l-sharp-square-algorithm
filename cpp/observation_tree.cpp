@@ -26,8 +26,8 @@ int IndexSet::size() const {
     return count;
 }
 
-ObservationTree::ObservationTree(int alphabet_size, bool prefix_closed)
-    : alphabet_size_(alphabet_size), prefix_closed_(prefix_closed) {
+ObservationTree::ObservationTree(int alphabet_size, bool prefix_closed, bool accepting_closed)
+    : alphabet_size_(alphabet_size), prefix_closed_(prefix_closed), accepting_closed_(accepting_closed) {
     mark_informative(new_node(kNone, kNone, 0));
     suffixes_.push_back({kNone, kNone});  // The empty suffix.
 }
@@ -66,9 +66,27 @@ void ObservationTree::mark_informative(int node) {
     }
 }
 
+bool ObservationTree::leads_to(int node, Output target) const {
+    if (output(node) == target) return true;
+    for (int a = 0; a < alphabet_size_; ++a)
+        if (child(node, a) != kNone && leads_to(child(node, a), target)) return true;
+    return false;
+}
+
+void ObservationTree::check_accepting_closed(int node, Output output) const {
+    bool violated = false;
+    if (output == Output::Accepting) violated = leads_to(node, Output::Rejecting);
+    else
+        for (int ancestor = parent(node); ancestor != kNone; ancestor = parent(ancestor))
+            violated |= nodes_[ancestor].output == Output::Accepting;
+    if (violated) throw std::invalid_argument("a rejected word extends an accepted word");
+}
+
 void ObservationTree::set_known(int node, Output output) {
     if (nodes_[node].output != Output::Unknown) throw std::logic_error("the output of the word is already known");
+    if (accepting_closed_) check_accepting_closed(node, output);
     nodes_[node].output = output;
+    if (accepting_closed_ && output == Output::Accepting) nodes_[node].closed = true;
     known_nodes_.push_back(node);
     mark_informative(node);
 

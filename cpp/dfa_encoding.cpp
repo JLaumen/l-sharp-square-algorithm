@@ -17,7 +17,8 @@ constexpr int kPairwiseAtMostOneLimit = 32;
 
 }  // namespace
 
-DfaEncoding::DfaEncoding(const ObservationTree& tree, const std::vector<int>& basis, int number_of_states)
+DfaEncoding::DfaEncoding(const ObservationTree& tree, const std::vector<int>& basis, int number_of_states,
+                         bool single_accepting_sink)
     : tree_(tree), basis_(basis), states_(number_of_states), used_(number_of_states, 0) {
     solver_.set("quiet", 1);
     // Stable mode only (target phases and reluctant restarts) favours satisfying assignments.
@@ -30,6 +31,12 @@ DfaEncoding::DfaEncoding(const ObservationTree& tree, const std::vector<int>& ba
     for (auto& targets : transitions_) targets = new_variables(states_);
     outputs_ = new_variables(states_);
     for (const auto& targets : transitions_) add_exactly_one(targets);
+    if (single_accepting_sink) {
+        add_exactly_one(outputs_);
+        for (int state = 0; state < states_; ++state)
+            for (int a = 0; a < tree_.alphabet_size(); ++a)
+                solver_.clause(-outputs_[state], transition(state, a)[state]);
+    }
 }
 
 std::vector<int> DfaEncoding::new_variables(int count) {
