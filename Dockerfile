@@ -127,7 +127,8 @@ COPY src /l-sharp-square-algorithm/src
 RUN python -m pip install /l-sharp-square-algorithm
 
 # Add the benchmark scripts to the RERS repository.
-COPY rers_benchmarks/*.py /Papers-2025-MODELS-Automata-Bug-Description/
+COPY rers_benchmarks/*.py rers_benchmarks/Explorer.java /Papers-2025-MODELS-Automata-Bug-Description/
+RUN javac /Papers-2025-MODELS-Automata-Bug-Description/Explorer.java
 
 # Final working directory.
 WORKDIR /Papers-2025-MODELS-Automata-Bug-Description

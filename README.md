@@ -125,8 +125,12 @@ and the Python package in `src/lsharp_square/`.
 
 These benchmarks learn bug descriptions for the RERS 2019 systems of
 [Automata Models for Effective Bug Description](https://github.com/bThink-BGU/Papers-2025-MODELS-Automata-Bug-Description).
-Equivalence queries are answered by random testing, so a learned DFA can still differ from the system on words that were
-not tested. The scripts are in `rers_benchmarks/`.
+The scripts are in `rers_benchmarks/`.
+
+Equivalence queries are answered by running the system; no model of it is needed. The oracle searches the reachable pairs
+of a state of the system and a state of the hypothesis. If the system has few reachable states, the search is complete
+and the learned DFA is correct for all words. Otherwise, the DFA is correct for all words up to a certain length, and
+longer words are tested by random walks over legal inputs, so it can still be wrong for some of them.
 
 ## Setup
 
@@ -164,7 +168,10 @@ The results will be saved to:
 results.csv
 ```
 
-This should finish within a few hours.
+The column `checked_length` contains the length up to which the learned DFA is known to be correct, or `all` if it is
+correct for all words. Benchmarks that reach the timeout have size 0.
+
+This takes roughly eight minutes.
 
 ---
 
@@ -178,4 +185,18 @@ python3 main.py -b m24
 
 You can replace `m24` with any other available test case.
 
-This example should finish within approximately one minute.
+This example should finish within a few seconds.
+
+---
+
+## Options
+
+- `-t [SECONDS]`  
+  Timeout per benchmark (default: 200 seconds).
+
+- `--max-states [STATES]`  
+  Number of system states that the oracle may explore (default: 100000). A larger number gives a larger checked length,
+  but takes more time and memory.
+
+- `--oracle random`  
+  Use the random equivalence oracle instead, which misses many counterexamples.

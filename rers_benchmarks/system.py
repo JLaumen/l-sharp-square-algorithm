@@ -1,19 +1,43 @@
-"""The RERS system restricted to a test language."""
+"""The RERS systems as three-valued teachers."""
+
+import subprocess
+from pathlib import Path
 
 from aalpy.base import SUL
 
+SYSTEMS = Path("rers2019/IndReachabilityRers2019")
+EXPLORER = Path(__file__).parent  # Directory of the compiled Explorer.java.
 
-class SystemDCSULST(SUL):
-    """Three-valued teacher: words that leave the language of the automaton ``T`` are unknown.
 
-    ``system_sul`` returns for each step whether the bug was reached, or ``None`` if the input was
-    illegal. Outputs are ``True``, ``False`` or, if unknown, ``None``.
+class TransitionSystem(SUL):
+    """A deterministic system in which a word is accepted if it leads to a bug, and unknown if it is illegal.
+
+    States are numbers and 0 is the initial state. Words are not followed beyond the first bug or illegal
+    input: all their extensions are unknown. Outputs are ``True``, ``False`` or, if unknown, ``None``.
     """
 
-    def __init__(self, T, system_sul):
+    BUG = -1
+
+    def __init__(self, alphabet):
         super().__init__()
-        self.T = T
-        self.system_sul = system_sul
+        self.alphabet = alphabet
+        self.transitions = {}  # Per explored state, the target of each legal input.
+        self.state = 0
+
+    def compute_successors(self, states):
+        """Return for each of the states a dictionary from the legal inputs to their target, which may be ``BUG``."""
+        raise NotImplementedError
+
+    def explore(self, states):
+        """Compute the transitions from several states at once, which is faster than one by one."""
+        states = [state for state in dict.fromkeys(states) if state not in self.transitions]
+        if states:
+            self.transitions.update(zip(states, self.compute_successors(states), strict=True))
+
+    def successors(self, state):
+        if state not in self.transitions:
+            self.explore([state])
+        return self.transitions[state]
 
     def query(self, word):
         """Return the output of the complete word, instead of one output per symbol."""
@@ -21,22 +45,58 @@ class SystemDCSULST(SUL):
         output = False
         for letter in word:
             output = self.step(letter)
-            if output is None:
-                break
         self.post()
         self.num_queries += 1
         self.num_steps += len(word)
         return output
 
     def pre(self):
-        self.system_sul.pre()
-        self.T.reset_to_initial()
+        self.state = 0
 
     def post(self):
-        self.system_sul.post()
-        self.T.reset_to_initial()
+        pass
 
     def step(self, letter):
-        in_language = self.T.step(letter)
-        output = self.system_sul.step(letter)
-        return output if in_language else None
+        if self.state is None or self.state == self.BUG:
+            self.state = None
+        else:
+            self.state = self.successors(self.state).get(letter)
+        return None if self.state is None else self.state == self.BUG
+
+
+class RersSystem(TransitionSystem):
+    """A RERS benchmark, run by one Java process. Use it as a context manager to stop that process."""
+
+    def __init__(self, benchmark, alphabet):
+        super().__init__(alphabet)
+        [directory] = SYSTEMS.glob(f"*/{benchmark}")
+        self._process = subprocess.Popen(
+            ["java", "-cp", f"{directory}:{EXPLORER}", "Explorer", f"{benchmark}_Reach", ",".join(alphabet)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def compute_successors(self, states):
+        try:
+            self._process.stdin.write(" ".join(map(str, states)) + "\n")
+            self._process.stdin.flush()
+            return [self._read_successors() for _ in states]
+        except BaseException:
+            # After an interruption, the remaining answers would be taken for those to the next request.
+            self.close()
+            raise
+
+    def _read_successors(self):
+        line = self._process.stdout.readline()
+        if not line:
+            raise RuntimeError("The Java process of the RERS system stopped")
+        pairs = (entry.split(":") for entry in line.split())
+        return {self.alphabet[int(letter)]: int(target) for letter, target in pairs}
+
+    def close(self):
+        self._process.kill()
+        self._process.communicate()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exception):
+        self.close()

@@ -7,10 +7,11 @@ import csv
 import logging
 import multiprocessing
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.connection import Connection
 from pathlib import Path
+from typing import TypeVar
 
 from lsharp_square.learner import LearningResult, learn
 from lsharp_square.sample import Sample
@@ -24,6 +25,8 @@ EXAMPLES = range(4, 24)
 COLUMNS = ["file name", "succeeded", "learning_rounds", "automaton_size", "learning_time", "smt_time",
            "eq_oracle_time", "total_time", "queries_learning", "validity_query", "nodes", "informative_nodes",
            "sul_steps", "queries_eq_oracle", "steps_eq_oracle"]
+
+Result = TypeVar("Result")
 
 logger = logging.getLogger(__name__)
 
@@ -66,27 +69,40 @@ def run_test_case(path: Path) -> dict[str, object]:
 
 
 def run_with_timeout(path: Path, timeout: float) -> dict[str, object]:
-    """Run a test case in its own process, which is killed after ``timeout`` seconds."""
+    """Run a test case, but for at most ``timeout`` seconds."""
     logger.info("Testing %s", path.name)
+    try:
+        return call_with_timeout(run_test_case, path, timeout=timeout)
+    except TimeoutError:
+        logger.info("Timeout on %s after %g seconds", path.name, timeout)
+        return {"file name": _test_case_name(path), "succeeded": False, "automaton_size": 0, "total_time": timeout}
+
+
+def call_with_timeout(function: Callable[..., Result], *arguments: object, timeout: float) -> Result:
+    """Call a function in its own process, which is killed after ``timeout`` seconds.
+
+    Raises:
+        TimeoutError: If the function did not return in time.
+        RuntimeError: If the function failed; its traceback is printed by the process.
+    """
     receiver, sender = _processes.Pipe(duplex=False)
-    process = _processes.Process(target=_send_result, args=(sender, path))
+    process = _processes.Process(target=_send_result, args=(sender, function, arguments))
     process.start()
     sender.close()
     try:
         if receiver.poll(timeout):
             return receiver.recv()
-        logger.info("Timeout on %s after %g seconds", path.name, timeout)
-        return {"file name": _test_case_name(path), "succeeded": False, "automaton_size": 0, "total_time": timeout}
+        raise TimeoutError(f"{function.__name__} took more than {timeout:g} seconds")
     except EOFError:
-        raise RuntimeError(f"Benchmark {path} failed") from None
+        raise RuntimeError(f"{function.__name__} failed for {', '.join(map(str, arguments))}") from None
     finally:
         process.kill()
         process.join()
         receiver.close()
 
 
-def _send_result(connection: Connection, path: Path) -> None:
-    connection.send(run_test_case(path))
+def _send_result(connection: Connection, function: Callable[..., object], arguments: tuple[object, ...]) -> None:
+    connection.send(function(*arguments))
     connection.close()
 
 
