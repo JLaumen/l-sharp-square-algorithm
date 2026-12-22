@@ -11,14 +11,39 @@ Frits Vaandrager
 
 ## Setup
 
-The Oliveira benchmarks run from the main branch and require Python 3.10 or newer.
-Create a virtual environment in the repository and install the dependencies:
+The Oliveira benchmarks run from the main branch. The learner is written in C++ with a Python interface; installing it
+requires Python 3.10 or newer with its development headers, and a C++20 compiler.
+Create a virtual environment in the repository and install the package:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install ".[benchmarks]"
 ```
+
+This downloads and compiles [CaDiCaL](https://github.com/arminbiere/cadical) 1.9.5. To use a local source tree instead,
+add `-Ccmake.define.CADICAL_SOURCE_DIR=/path/to/cadical`.
+
+The learned automata have the same sizes as those of the last pure-Python version (commit `7334f46`), but the numbers of
+queries can differ slightly, as the solver may find other hypotheses of the same size.
+
+---
+
+## Using the Learner
+
+```python
+from lsharp_square import Sample, learn
+
+sample = Sample.from_file("benchmarking/benchmarks/all/randm10.02.02.18.020_0030.04.aba.beta")
+result = learn(sample.alphabet, sample.membership, sample.find_counterexample)
+print(result.dfa)    # an AALpy Dfa
+print(result.stats)  # queries, observation tree size and times
+```
+
+`learn` works with any teacher: `membership` maps a word (a tuple of symbols) to `True`, `False` or, if unknown, `None`,
+and `find_counterexample` maps a DFA to a word it labels wrongly, or `None`. The `find_cex` method of an AALpy
+equivalence oracle can be passed directly. By default, all extensions of an unknown word are assumed to be unknown;
+pass `assume_prefix_closed=False` if that does not hold.
 
 ---
 
@@ -36,7 +61,7 @@ The results will be saved in:
 benchmarking/results
 ```
 
-Note: this may take a long time (up to a full day).
+Note: this takes roughly a quarter of an hour, mostly for the test cases that reach the timeout.
 
 ---
 
@@ -65,7 +90,7 @@ python3 run_benchmarks.py -e [EXAMPLE]
 
 Where `[EXAMPLE]` is any number between **4 and 23**.
 
-These examples should finish within approximately one minute.
+These examples finish within a second.
 
 ---
 
@@ -76,10 +101,20 @@ You can use the following optional arguments:
 - `-t [SECONDS]`  
   Timeout per test case (default: 200 seconds).
 
-- `-j [THREADS]`  
-  Run multiple test cases in parallel using multiple threads.
+- `-j [JOBS]`  
+  Run multiple test cases in parallel, each in its own process.
 
 Using `-j` can significantly reduce the total runtime of the full benchmark, but may affect the runtime of individual test cases depending on available system resources.
+
+## Development
+
+```bash
+pip install -e ".[benchmarks,test]" -Ccmake.define.LSHARP_SQUARE_CHECKS=ON
+pytest
+```
+
+`LSHARP_SQUARE_CHECKS` verifies the incrementally maintained apartness relation in every round. The learner is in `cpp/`
+and the Python package in `src/lsharp_square/`.
 
 ---
 

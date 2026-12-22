@@ -1,0 +1,25 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.4"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "lsharp-square"
+version = "0.1.0"
+description = "L#-based active learning of minimal separating automata"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Jasper Laumen" }, { name = "Leonne Snel" }, { name = "Frits Vaandrager" }]
+dependencies = ["aalpy>=1.5.1"]
+
+[project.optional-dependencies]
+benchmarks = ["matplotlib>=3.10"]
+test = ["pytest>=8"]
+
+[tool.scikit-build]
+minimum-version = "0.10"
+cmake.build-type = "Release"
+wheel.packages = ["src/lsharp_square"]
+sdist.exclude = ["benchmarking"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,4 +1,0 @@
-aalpy>=1.5.1
-# python-sat only publishes .dev releases; this is the oldest tested version with CaDiCaL 1.9.5.
-python-sat>=1.8.dev24
-matplotlib>=3.10.5
