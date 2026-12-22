@@ -45,6 +45,9 @@ and `find_counterexample` maps a DFA to a word it labels wrongly, or `None`. The
 equivalence oracle can be passed directly. By default, all extensions of an unknown word are assumed to be unknown;
 pass `assume_prefix_closed=False` if that does not hold.
 
+With `single_accepting_sink=True`, `learn` returns a smallest DFA among those with exactly one accepting state, which is
+never left. Such a DFA describes how a bug is reached.
+
 ---
 
 ## Running the Benchmarks
@@ -119,6 +122,11 @@ and the Python package in `src/lsharp_square/`.
 ---
 
 # RERS BENCHMARKS
+
+These benchmarks learn bug descriptions for the RERS 2019 systems of
+[Automata Models for Effective Bug Description](https://github.com/bThink-BGU/Papers-2025-MODELS-Automata-Bug-Description).
+Equivalence queries are answered by random testing, so a learned DFA can still differ from the system on words that were
+not tested. The scripts are in `rers_benchmarks/`.
 
 ## Setup
 
