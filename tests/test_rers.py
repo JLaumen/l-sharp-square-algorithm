@@ -7,7 +7,7 @@ import random
 import pytest
 
 from lsharp_square import learn
-from oracle import BlackBoxEqOracle, StateSearchEqOracle
+from oracle import BlackBoxEqOracle, RandomWMethodEqOracle, StateSearchEqOracle
 from system import TransitionSystem, WordSystem
 
 
@@ -190,6 +190,47 @@ def test_black_box_words_stay_short_if_few_words_are_legal():
     assert 20 <= oracle.checked_length < math.inf
     # A walk of 20 inputs can start in a word of length 20, and the last word is extended by one input.
     assert max(black_box.lengths) <= 41
+
+
+@pytest.mark.parametrize("limit, lookahead", [(30, 4), (30, 6), (100, 2), (100, 4), (300, 3)])
+@pytest.mark.parametrize("seed", range(10))
+def test_checked_length_after_an_incomplete_search(seed, limit, lookahead):
+    system = RandomSystem(seed)
+    oracle = BlackBoxEqOracle(BlackBox(system), limit, lookahead=lookahead)
+    # This hypothesis is wrong for any word that reaches a bug.
+    if oracle.find_cex(never_accepting(system)) is None:
+        shortest = shortest_counterexample(system, never_accepting(system), min(oracle.checked_length, 7))
+        assert shortest is None
+
+
+class Tree(TransitionSystem):
+    """All words over two letters are legal, and never reach a bug."""
+
+    def __init__(self):
+        super().__init__(["a", "b"])
+
+    def compute_successors(self, states):
+        return [{"a": 2 * state + 1, "b": 2 * state + 2} for state in states]
+
+
+@pytest.mark.parametrize("limit, length", [(40, 5), (200, 7)])  # The search may explore 80% of the limit.
+@pytest.mark.parametrize("lookahead", [2, 3, 5, 6, 8])
+def test_checked_length_counts_all_complete_levels(limit, length, lookahead):
+    oracle = BlackBoxEqOracle(BlackBox(Tree()), limit, lookahead=lookahead)
+    assert oracle.find_cex(never_accepting(Tree())) is None
+    assert oracle.checked_length == length
+
+
+def test_random_oracle_compares_with_all_tested_words():
+    random.seed(0)
+    system = Counter(period=6)
+    correct = learn_system(system, StateSearchEqOracle(system, 100))
+    oracle = RandomWMethodEqOracle(system.alphabet, system, [], bug_trace=("next",), walks_per_state=100)
+    assert oracle.find_cex(correct) is None
+    # This uses up the walks from the empty word, the only access sequence of the next hypothesis.
+    counterexample = oracle.find_cex(never_accepting(system))
+    assert counterexample is not None
+    assert system.query(counterexample) is True
 
 
 def test_restarts_and_inputs_of_a_black_box():

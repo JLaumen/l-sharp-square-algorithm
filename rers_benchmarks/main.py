@@ -7,6 +7,7 @@ provides the systems and the module ``data``; the Dockerfile sets this up.
 import argparse
 import math
 import random
+import sys
 
 from data.alphabet import alphabet as alphabets
 from data.counter_examples import counter_examples_dict
@@ -30,7 +31,7 @@ OPTION_HELP = {
     "max_states": "maximal number of newly explored system states per equivalence query",
     "max_words": "maximal number of newly explored words per equivalence query",
     "lookahead": "number of inputs after which the outputs of equivalent words are compared",
-    "walks_per_state": "number of random walks per state of the hypothesis",
+    "walks_per_state": "number of random walks per word that leads to a state of the hypothesis, over the whole run",
     "walk_length": "maximal length of a random walk",
 }
 COLUMNS = ["automaton_size", "total_time", "checked_length", "resets", "steps"]
@@ -85,12 +86,19 @@ def main():
 
     if arguments.benchmark == "all":
         print(",".join(["benchmark", *COLUMNS]), flush=True)
+        failed = []
         for benchmark in BENCHMARKS:
             try:
                 _, values = run_with_timeout(benchmark)
             except TimeoutError:
                 values = {"automaton_size": 0, "total_time": arguments.timeout}
+            except RuntimeError as error:  # For example, if the system ran out of memory.
+                print(error, file=sys.stderr, flush=True)
+                values = {"automaton_size": 0, "total_time": "failed"}
+                failed.append(benchmark)
             print(",".join([benchmark, *(str(values.get(column, "")) for column in COLUMNS)]), flush=True)
+        if failed:
+            raise SystemExit(f"Failed benchmarks: {', '.join(failed)}")
         return
 
     print(f"Running benchmark {arguments.benchmark}\n", flush=True)

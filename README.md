@@ -180,7 +180,7 @@ results.csv
 The column `checked_length` contains the length up to which the learned DFA is known to be correct, or `all` if it is
 correct for all words. The columns `resets` and `steps` contain the number of times that the `blackbox` oracle and the
 learner together started the system, and the number of inputs that they gave it. Benchmarks that reach the timeout have
-size 0.
+size 0. If a benchmark fails, for example because it runs out of memory, its size is also 0 and its time is `failed`.
 
 This takes roughly eight minutes, or eleven minutes with `--oracle blackbox`.
 
@@ -218,5 +218,5 @@ may have to be increased as well. A larger lookahead merges fewer words wrongly,
 | `blackbox` | `--max-words`       | 60000   | Number of new words that may be explored per equivalence query |
 |            | `--lookahead`       | 2       | Number of inputs after which the outputs of equivalent words are compared |
 |            | `--walk-length`     | 100     | Maximal length of a random walk, and of the words that the search extends |
-| `random`   | `--walks-per-state` | 900     | Number of random walks per state of the hypothesis |
+| `random`   | `--walks-per-state` | 900     | Number of random walks per word that leads to a state of the hypothesis, over the whole run |
 |            | `--walk-length`     | 30      | Maximal length of a random walk |

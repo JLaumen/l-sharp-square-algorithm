@@ -193,9 +193,12 @@ class BlackBoxEqOracle(Oracle):
             starts.extend(prefixes)
         search_limit = len(self.sul.transitions) + int(self.SEARCH_SHARE * self.max_words)
         self._limit = len(self.sul.transitions) + self.max_words
+        self.checked_length = 0
         # Extend more and more words per class, until the limit is reached.
         for exponent in itertools.count():
-            counterexample, skipped = self._search(2 ** exponent, search_limit)
+            counterexample, skipped, checked_length = self._search(2 ** exponent, search_limit)
+            # The limit can stop a later round at shorter words than an earlier one.
+            self.checked_length = max(self.checked_length, checked_length)
             if counterexample is not None or not skipped:
                 return counterexample
             # With as many words per class as the limit, only the length restricts the search.
@@ -223,8 +226,11 @@ class BlackBoxEqOracle(Oracle):
         return None, prefixes
 
     def _search(self, representatives, limit):
-        """Search breadth-first. Returns a counterexample and the words that were not extended."""
-        self.checked_length = math.inf
+        """Search breadth-first.
+
+        Returns a counterexample, the words that were not extended and the length up to which all words were compared.
+        """
+        checked_length = math.inf
         extended = Counter()  # Number of extended words per class.
         skipped = []
         layer = [0]
@@ -232,22 +238,21 @@ class BlackBoxEqOracle(Oracle):
             next_layer = []
             for begin in range(0, len(layer), self.CHUNK):
                 chunk = layer[begin:begin + self.CHUNK]
-                counterexample = self._look_ahead(chunk, limit)
+                counterexample, levels = self._look_ahead(chunk, limit)
                 if counterexample is not None:
-                    return counterexample, skipped
+                    return counterexample, skipped, 0
                 for word in chunk:
                     signature = self._signature(word, self.lookahead)
                     key = int(self._reached[word]), signature
                     if signature is None or extended[key] == representatives or length >= self.walk_length:
                         skipped.append(word)
                         # The words that were explored to look ahead have been compared as well.
-                        self.checked_length = min(self.checked_length,
-                                                  length + (0 if signature is None else self.lookahead))
+                        checked_length = min(checked_length, length + (levels if signature is None else self.lookahead))
                     else:
                         extended[key] += 1
                         next_layer.extend(self._legal_extensions(word))
             if not next_layer:
-                return None, skipped
+                return None, skipped, checked_length
             layer = next_layer
 
     def _walk(self, starts, skipped):
@@ -270,14 +275,20 @@ class BlackBoxEqOracle(Oracle):
         return None
 
     def _look_ahead(self, words, limit):
-        """Explore the words and their extensions as far as needed for the signatures. Returns a counterexample."""
-        for _ in range(self.lookahead):
+        """Explore the words and their extensions as far as needed for the signatures.
+
+        Returns a counterexample and the number of inputs by which all legal extensions were compared.
+        """
+        levels = 0
+        for level in range(1, self.lookahead + 1):
             counterexample = self._explore(words, limit)
             if counterexample is not None:
-                return counterexample
+                return counterexample, levels
+            if levels == level - 1 and all(word in self.sul.transitions for word in words):
+                levels = level
             words = [extension for word in words if word in self.sul.transitions
                      for extension in self._legal_extensions(word)]
-        return None
+        return None, levels
 
     def _explore(self, words, limit):
         """Explore words, as far as the limit allows, and return a counterexample among their extensions."""
@@ -348,6 +359,8 @@ class RandomWMethodEqOracle(Oracle):
     The oracle first tries the known traces. Then it extends, for every hypothesis state that is reached
     without unknown outputs, a shortest such access sequence by all subsequences of the bug trace, and
     finally by random walks.
+
+    Every hypothesis is first compared with the known outputs of all words that were ever tested.
     """
 
     def __init__(self, alphabet, sul, traces, bug_trace=None, walks_per_state=25, walk_length=12):
@@ -365,6 +378,7 @@ class RandomWMethodEqOracle(Oracle):
         self.walks_per_state = walks_per_state
         self.walk_length = walk_length
         self.walks = {}  # Number of random walks done per access sequence.
+        self.tested = {}  # The outputs per tested word, up to the first unknown output.
         if bug_trace is None:
             bug_trace = next(trace for label, trace in traces if label == "+")
         # Without duplicates, shortest first.
@@ -373,6 +387,10 @@ class RandomWMethodEqOracle(Oracle):
 
     def find_cex(self, hypothesis):
         """Return a word on which the hypothesis and the system differ, or ``None`` if none is found."""
+        counterexamples = (self._compare(hypothesis, word, outputs) for word, outputs in self.tested.items())
+        counterexample = min(filter(None, counterexamples), key=len, default=None)
+        if counterexample is not None:
+            return counterexample
         for word in self._test_words(hypothesis):
             counterexample = self._check(hypothesis, word)
             if counterexample is not None:
@@ -397,20 +415,30 @@ class RandomWMethodEqOracle(Oracle):
             yield prefix + tuple(random.choice(self.alphabet) for _ in range(random.randint(1, self.walk_length)))
 
     def _check(self, hypothesis, word):
-        """Return the shortest prefix of the word with different known outputs, or ``None``."""
-        self.reset_hyp_and_sul(hypothesis)
-        counterexample = None
-        for length, letter in enumerate(word, 1):
-            accepted = hypothesis.step(letter)
+        """Test a word. Returns its shortest prefix with different known outputs, or ``None``."""
+        self.num_queries += 1
+        self.sul.pre()
+        outputs = []
+        for letter in word:
             output = self.sul.step(letter)
             self.num_steps += 1
             if output is None:
                 break
-            if output != accepted:
-                counterexample = word[:length]
-                break
+            outputs.append(output)
         self.sul.post()
-        return counterexample
+        known_word = word[:len(outputs)]
+        self.tested[known_word] = outputs
+        return self._compare(hypothesis, known_word, outputs)
+
+    @staticmethod
+    def _compare(hypothesis, word, outputs):
+        """Return the shortest prefix of the word on which the hypothesis has another output, or ``None``."""
+        state = hypothesis.initial_state
+        for length, (letter, output) in enumerate(zip(word, outputs, strict=True), 1):
+            state = state.transitions[letter]
+            if output != state.is_accepting:
+                return word[:length]
+        return None
 
     def _access_sequences(self, hypothesis):
         """Find shortest words with only known outputs to the states that have one."""
