@@ -86,7 +86,10 @@ def test_shortest_counterexamples_of_finite_systems(seed):
         expected = shortest_counterexample(system, hypothesis, 6)
         if expected is not None:
             assert len(found) == len(expected)
-            assert shortest_counterexample(system, hypothesis, len(found)) is not None
+            state = hypothesis.initial_state
+            for letter in found:
+                state = state.transitions[letter]
+            assert system.query(found) is (not state.is_accepting)
         else:
             assert found is None or len(found) > 6
 
@@ -222,10 +225,9 @@ def test_checked_length_counts_all_complete_levels(limit, length, lookahead):
 
 
 def test_random_oracle_compares_with_all_tested_words():
-    random.seed(0)
     system = Counter(period=6)
     correct = learn_system(system, StateSearchEqOracle(system, 100))
-    oracle = RandomWMethodEqOracle(system.alphabet, system, [], bug_trace=("next",), walks_per_state=100)
+    oracle = RandomWMethodEqOracle(system.alphabet, system, [("+", ("next",))], walks_per_state=100)
     assert oracle.find_cex(correct) is None
     # This uses up the walks from the empty word, the only access sequence of the next hypothesis.
     counterexample = oracle.find_cex(never_accepting(system))

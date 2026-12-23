@@ -7,7 +7,7 @@ from pathlib import Path
 from aalpy.base import SUL
 
 SYSTEMS = Path("rers2019/IndReachabilityRers2019")
-PROGRAMS = Path(__file__).parent  # Directory of the compiled Explorer.java and Replayer.java.
+PROGRAMS = Path(__file__).parent  # Directory of the compiled Java programs.
 
 
 class TransitionSystem(SUL):
@@ -29,11 +29,17 @@ class TransitionSystem(SUL):
         """Return for each of the states a dictionary from the legal inputs to their target, which may be ``BUG``."""
         raise NotImplementedError
 
-    def explore(self, states):
-        """Compute the transitions from several states at once, which is faster than one by one."""
+    def explore(self, states, limit=None):
+        """Compute the transitions from several states at once, which is faster than one by one.
+
+        Stops when ``limit`` states are explored in total. Returns the newly explored states.
+        """
         states = [state for state in dict.fromkeys(states) if state not in self.transitions]
+        if limit is not None:
+            states = states[:max(0, limit - len(self.transitions))]
         if states:
             self.transitions.update(zip(states, self.compute_successors(states), strict=True))
+        return states
 
     def successors(self, state):
         if state not in self.transitions:
@@ -42,14 +48,7 @@ class TransitionSystem(SUL):
 
     def query(self, word):
         """Return the output of the complete word, instead of one output per symbol."""
-        self.pre()
-        output = False
-        for letter in word:
-            output = self.step(letter)
-        self.post()
-        self.num_queries += 1
-        self.num_steps += len(word)
-        return output
+        return super().query(word)[-1] if word else False
 
     def pre(self):
         self.state = 0
@@ -73,6 +72,7 @@ class WordSystem(TransitionSystem):
     tests each of its extensions by one input, and each test restarts the system.
 
     Attributes:
+        letters: The number per input.
         lengths: The length per word.
         explored: Per length, three arrays with the previous word, the number of the last input and the resulting
             word, or ``BUG``, for all legal extensions of explored words of this length.
@@ -82,18 +82,17 @@ class WordSystem(TransitionSystem):
 
     def __init__(self, *arguments):
         super().__init__(*arguments)
+        self.letters = {letter: number for number, letter in enumerate(self.alphabet)}
         # There can be millions of words, so their properties are stored in arrays.
         self.lengths = array("q", [0])
         self._previous = array("q", [0])
         self._last_letters = array("q", [0])
-        self._letters = {letter: number for number, letter in enumerate(self.alphabet)}
         self.explored = []
         self.resets = 0
         self.steps = 0
 
-    def explore(self, states):
-        words = [word for word in dict.fromkeys(states) if word not in self.transitions]
-        super().explore(words)
+    def explore(self, states, limit=None):
+        words = super().explore(states, limit)
         for word in words:
             length = self.lengths[word]
             self.resets += len(self.alphabet)
@@ -103,13 +102,14 @@ class WordSystem(TransitionSystem):
             words_of_length, letters, targets = self.explored[length]
             for letter, target in self.transitions[word].items():
                 words_of_length.append(word)
-                letters.append(self._letters[letter])
+                letters.append(self.letters[letter])
                 targets.append(target)
                 if target != self.BUG:
                     assert target == len(self.lengths)
                     self.lengths.append(length + 1)
                     self._previous.append(word)
-                    self._last_letters.append(self._letters[letter])
+                    self._last_letters.append(self.letters[letter])
+        return words
 
     def word(self, number):
         letters = []

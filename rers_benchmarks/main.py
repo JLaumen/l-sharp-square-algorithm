@@ -5,8 +5,8 @@ provides the systems and the module ``data``; the Dockerfile sets this up.
 """
 
 import argparse
+import csv
 import math
-import random
 import sys
 
 from data.alphabet import alphabet as alphabets
@@ -47,7 +47,6 @@ def make_oracle(name, system, traces, options):
 
 def run(benchmark, oracle_name, options):
     """Return the learned DFA as text and a dictionary with the values of the columns."""
-    random.seed(0)
     system_class = BlackBoxRersSystem if oracle_name == "blackbox" else RersSystem
     with system_class(benchmark, alphabets[benchmark]) as system:
         oracle = make_oracle(oracle_name, system, counter_examples_dict[benchmark]["1"], options)
@@ -85,7 +84,8 @@ def main():
         return call_with_timeout(run, benchmark, arguments.oracle, options, timeout=arguments.timeout)
 
     if arguments.benchmark == "all":
-        print(",".join(["benchmark", *COLUMNS]), flush=True)
+        writer = csv.DictWriter(sys.stdout, ["benchmark", *COLUMNS], lineterminator="\n")
+        writer.writeheader()
         failed = []
         for benchmark in BENCHMARKS:
             try:
@@ -96,7 +96,8 @@ def main():
                 print(error, file=sys.stderr, flush=True)
                 values = {"automaton_size": 0, "total_time": "failed"}
                 failed.append(benchmark)
-            print(",".join([benchmark, *(str(values.get(column, "")) for column in COLUMNS)]), flush=True)
+            writer.writerow({"benchmark": benchmark, **values})
+            sys.stdout.flush()
         if failed:
             raise SystemExit(f"Failed benchmarks: {', '.join(failed)}")
         return

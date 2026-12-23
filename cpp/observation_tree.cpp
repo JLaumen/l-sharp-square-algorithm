@@ -66,16 +66,16 @@ void ObservationTree::mark_informative(int node) {
     }
 }
 
-bool ObservationTree::leads_to(int node, Output target) const {
-    if (output(node) == target) return true;
+bool ObservationTree::leads_to_rejecting(int node) const {
+    if (output(node) == Output::Rejecting) return true;
     for (int a = 0; a < alphabet_size_; ++a)
-        if (child(node, a) != kNone && leads_to(child(node, a), target)) return true;
+        if (child(node, a) != kNone && leads_to_rejecting(child(node, a))) return true;
     return false;
 }
 
 void ObservationTree::check_accepting_closed(int node, Output output) const {
     bool violated = false;
-    if (output == Output::Accepting) violated = leads_to(node, Output::Rejecting);
+    if (output == Output::Accepting) violated = leads_to_rejecting(node);
     else
         for (int ancestor = parent(node); ancestor != kNone; ancestor = parent(ancestor))
             violated |= nodes_[ancestor].output == Output::Accepting;

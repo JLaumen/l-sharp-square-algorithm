@@ -35,90 +35,18 @@ RUN javac \
     -d Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019 \
     Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/DelayWrapper.java
 
-# Compile arithmetic benchmarks.
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m24
-RUN javac m24_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m45
-RUN javac m45_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m54
-RUN javac m54_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m55
-RUN javac m55_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m76
-RUN javac m76_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m95
-RUN javac m95_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m135
-RUN javac m135_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m158
-RUN javac m158_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m159
-RUN javac m159_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m164
-RUN javac m164_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m172
-RUN javac m172_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m181
-RUN javac m181_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m183
-RUN javac m183_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m185
-RUN javac m185_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/arithmetic/m201
-RUN javac m201_Reach.java
-
-# Compile data-structure benchmarks.
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m22
-RUN javac m22_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m27
-RUN javac m27_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m41
-RUN javac m41_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m106
-RUN javac m106_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m131
-RUN javac m131_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m132
-RUN javac m132_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m167
-RUN javac m167_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m173
-RUN javac m173_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m182
-RUN javac m182_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m189
-RUN javac m189_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m196
-RUN javac m196_Reach.java
-
-WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019/data-structures/m199
-RUN javac m199_Reach.java
+# Compile the benchmarks, each in its own directory.
+WORKDIR /Papers-2025-MODELS-Automata-Bug-Description/rers2019/IndReachabilityRers2019
+RUN for benchmark in \
+        arithmetic/m24 arithmetic/m45 arithmetic/m54 arithmetic/m55 arithmetic/m76 \
+        arithmetic/m95 arithmetic/m135 arithmetic/m158 arithmetic/m159 arithmetic/m164 \
+        arithmetic/m172 arithmetic/m181 arithmetic/m183 arithmetic/m185 arithmetic/m201 \
+        data-structures/m22 data-structures/m27 data-structures/m41 data-structures/m106 \
+        data-structures/m131 data-structures/m132 data-structures/m167 data-structures/m173 \
+        data-structures/m182 data-structures/m189 data-structures/m196 data-structures/m199; \
+    do \
+        (cd "$benchmark" && javac "${benchmark##*/}_Reach.java") || exit 1; \
+    done
 
 # Install the L#-square learner from this checkout.
 COPY CMakeLists.txt pyproject.toml README.md /l-sharp-square-algorithm/
@@ -128,10 +56,7 @@ RUN python -m pip install /l-sharp-square-algorithm
 
 # Add the benchmark scripts to the RERS repository.
 COPY rers_benchmarks/*.py rers_benchmarks/*.java /Papers-2025-MODELS-Automata-Bug-Description/
-RUN javac /Papers-2025-MODELS-Automata-Bug-Description/Explorer.java \
-    /Papers-2025-MODELS-Automata-Bug-Description/Replayer.java
-
-# Final working directory.
 WORKDIR /Papers-2025-MODELS-Automata-Bug-Description
+RUN javac Explorer.java Replayer.java
 
 CMD ["/bin/bash"]

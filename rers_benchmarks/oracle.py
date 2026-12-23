@@ -66,7 +66,7 @@ class StateSearchEqOracle(Oracle):
             next_layer = []
             for begin in range(0, len(layer), self.CHUNK):
                 chunk = layer[begin:begin + self.CHUNK]
-                self._explore(chunk, limit)
+                self.sul.explore([state for state, _ in chunk], limit)
                 for pair in chunk:
                     if pair[0] not in self.sul.transitions:
                         frontier.append(pair)
@@ -88,7 +88,7 @@ class StateSearchEqOracle(Oracle):
 
         walks = [begin(index) for index in range(self.CHUNK)]  # The current pair and the remaining length.
         for _ in range(0, self.WALK_STEPS * self.max_states, self.CHUNK):
-            self._explore([pair for pair, _ in walks], limit)
+            self.sul.explore([state for (state, _), _ in walks], limit)
             for index, (pair, remaining) in enumerate(walks):
                 successors = []
                 if pair[0] in self.sul.transitions:
@@ -101,11 +101,6 @@ class StateSearchEqOracle(Oracle):
                                 else begin(index))
         return None
 
-    def _explore(self, pairs, limit):
-        """Compute the transitions from the system states of the pairs, as far as the limit allows."""
-        new = [state for state in dict.fromkeys(state for state, _ in pairs) if state not in self.sul.transitions]
-        self.sul.explore(new[:max(0, limit - len(self.sul.transitions))])
-
     def _visit(self, pair):
         """Compare all successors of a pair. Returns a counterexample and the pairs that were not found before."""
         state, hypothesis_state = pair
@@ -116,9 +111,10 @@ class StateSearchEqOracle(Oracle):
             is_bug = target == self.sul.BUG
             if is_bug != next_state.is_accepting:
                 return self._word(pair) + (letter,), new_pairs
-            if not is_bug and (target, next_state) not in self._origins:
-                self._origins[target, next_state] = pair, letter
-                new_pairs.append((target, next_state))
+            new_pair = target, next_state
+            if not is_bug and new_pair not in self._origins:
+                self._origins[new_pair] = pair, letter
+                new_pairs.append(new_pair)
         return None, new_pairs
 
     def _word(self, pair):
@@ -166,8 +162,6 @@ class BlackBoxEqOracle(Oracle):
         self.walk_length = walk_length
         self.random = random.Random(seed)
         self.checked_length = 0
-        self._letters = {letter: number for number, letter in enumerate(system.alphabet)}
-        self._limit = 0  # Total number of explored words at which the current call stops.
         # The current hypothesis, with numbers for its states and inputs, and the state that it reaches per word.
         self._table = np.empty((0, 0), dtype=np.int64)
         self._accepting = np.empty(0, dtype=bool)
@@ -192,7 +186,7 @@ class BlackBoxEqOracle(Oracle):
                 return counterexample
             starts.extend(prefixes)
         search_limit = len(self.sul.transitions) + int(self.SEARCH_SHARE * self.max_words)
-        self._limit = len(self.sul.transitions) + self.max_words
+        limit = len(self.sul.transitions) + self.max_words
         self.checked_length = 0
         # Extend more and more words per class, until the limit is reached.
         for exponent in itertools.count():
@@ -203,7 +197,7 @@ class BlackBoxEqOracle(Oracle):
                 return counterexample
             # With as many words per class as the limit, only the length restricts the search.
             if len(self.sul.transitions) >= search_limit or 2 ** exponent >= self.max_words:
-                return self._walk(starts, skipped)
+                return self._walk(starts, skipped, limit)
 
     def _set_hypothesis(self, hypothesis):
         numbers = {state: number for number, state in enumerate(hypothesis.states)}
@@ -216,10 +210,10 @@ class BlackBoxEqOracle(Oracle):
         """Explore the legal prefixes of a word. Returns a counterexample and the prefixes."""
         word, prefixes = 0, []
         for letter in trace:
-            counterexample = self._explore([word], len(self.sul.transitions) + 1)
+            counterexample = self._explore([word])
             if counterexample is not None:
                 return counterexample, prefixes
-            word = self.sul.transitions.get(word, {}).get(letter, self.sul.BUG)
+            word = self.sul.transitions[word].get(letter, self.sul.BUG)
             if word == self.sul.BUG:
                 break
             prefixes.append(word)
@@ -247,7 +241,7 @@ class BlackBoxEqOracle(Oracle):
                     if signature is None or extended[key] == representatives or length >= self.walk_length:
                         skipped.append(word)
                         # The words that were explored to look ahead have been compared as well.
-                        checked_length = min(checked_length, length + (levels if signature is None else self.lookahead))
+                        checked_length = min(checked_length, length + levels)
                     else:
                         extended[key] += 1
                         next_layer.extend(self._legal_extensions(word))
@@ -255,7 +249,7 @@ class BlackBoxEqOracle(Oracle):
                 return None, skipped, checked_length
             layer = next_layer
 
-    def _walk(self, starts, skipped):
+    def _walk(self, starts, skipped, limit):
         """Walk randomly over legal inputs, half of the time from skipped words."""
 
         def begin(index):
@@ -263,9 +257,9 @@ class BlackBoxEqOracle(Oracle):
 
         walks = [begin(index) for index in range(self.CHUNK)]  # The current word and the remaining length.
         for _ in range(self.max_words):
-            if len(self.sul.transitions) >= self._limit:
+            if len(self.sul.transitions) >= limit:
                 break
-            counterexample = self._explore([word for word, _ in walks], self._limit)
+            counterexample = self._explore([word for word, _ in walks], limit)
             if counterexample is not None:
                 return counterexample
             for index, (word, remaining) in enumerate(walks):
@@ -279,29 +273,26 @@ class BlackBoxEqOracle(Oracle):
 
         Returns a counterexample and the number of inputs by which all legal extensions were compared.
         """
-        levels = 0
-        for level in range(1, self.lookahead + 1):
+        words = [word for word in words if self._signature(word, self.lookahead) is None]
+        for level in range(self.lookahead):
+            if level > 0:
+                words = [extension for word in words for extension in self._legal_extensions(word)]
             counterexample = self._explore(words, limit)
             if counterexample is not None:
-                return counterexample, levels
-            if levels == level - 1 and all(word in self.sul.transitions for word in words):
-                levels = level
-            words = [extension for word in words if word in self.sul.transitions
-                     for extension in self._legal_extensions(word)]
-        return None, levels
+                return counterexample, level
+            if any(word not in self.sul.transitions for word in words):  # The limit is reached.
+                return None, level
+        return None, self.lookahead
 
-    def _explore(self, words, limit):
+    def _explore(self, words, limit=None):
         """Explore words, as far as the limit allows, and return a counterexample among their extensions."""
-        new = [word for word in dict.fromkeys(words) if word not in self.sul.transitions]
-        new = new[:max(0, limit - len(self.sul.transitions))]
-        self.sul.explore(new)
-        return self._compare(new)
+        return self._compare(self.sul.explore(words, limit))
 
     def _compare(self, words):
         """Compare the outputs of the extensions of explored words by one input. Returns a counterexample."""
         if not words:
             return None
-        entries = [(word, self._letters[letter], target)
+        entries = [(word, self.sul.letters[letter], target)
                    for word in words for letter, target in self.sul.transitions[word].items()]
         return self._compare_transitions(np.array(entries, dtype=np.int64).reshape(-1, 3).T)
 
@@ -363,24 +354,25 @@ class RandomWMethodEqOracle(Oracle):
     Every hypothesis is first compared with the known outputs of all words that were ever tested.
     """
 
-    def __init__(self, alphabet, sul, traces, bug_trace=None, walks_per_state=25, walk_length=12):
+    def __init__(self, alphabet, sul, traces, walks_per_state=25, walk_length=12, seed=0):
         """
         Args:
             alphabet: The input symbols.
             sul: The system, with outputs ``True``, ``False`` and, if unknown, ``None``.
-            traces: Known traces as pairs of a label (``+``, ``-`` or ``?``) and a word.
-            bug_trace: A trace that leads to the bug; by default the first one labelled ``+``.
+            traces: Known traces as pairs of a label (``+``, ``-`` or ``?``) and a word. The first one labelled ``+``
+                is the bug trace.
             walks_per_state: Number of random walks per access sequence, over all calls together.
             walk_length: Maximal length of a random walk.
+            seed: Seed of the random walks.
         """
         super().__init__(alphabet, sul)
         self.traces = traces
         self.walks_per_state = walks_per_state
         self.walk_length = walk_length
-        self.walks = {}  # Number of random walks done per access sequence.
+        self.random = random.Random(seed)
+        self.walks = Counter()  # Number of random walks done per access sequence.
         self.tested = {}  # The outputs per tested word, up to the first unknown output.
-        if bug_trace is None:
-            bug_trace = next(trace for label, trace in traces if label == "+")
+        bug_trace = next(trace for label, trace in traces if label == "+")
         # Without duplicates, shortest first.
         self.bug_subsequences = list(dict.fromkeys(itertools.chain.from_iterable(
             itertools.combinations(bug_trace, length) for length in range(1, len(bug_trace) + 1))))
@@ -408,11 +400,12 @@ class RandomWMethodEqOracle(Oracle):
                 yield prefix + subsequence
 
         walks = [prefix for prefix in access_sequences
-                 for _ in range(self.walks_per_state - self.walks.get(prefix, 0))]
-        random.shuffle(walks)
+                 for _ in range(self.walks_per_state - self.walks[prefix])]
+        self.random.shuffle(walks)
         for prefix in walks:
-            self.walks[prefix] = self.walks.get(prefix, 0) + 1
-            yield prefix + tuple(random.choice(self.alphabet) for _ in range(random.randint(1, self.walk_length)))
+            self.walks[prefix] += 1
+            length = self.random.randint(1, self.walk_length)
+            yield prefix + tuple(self.random.choice(self.alphabet) for _ in range(length))
 
     def _check(self, hypothesis, word):
         """Test a word. Returns its shortest prefix with different known outputs, or ``None``."""
@@ -451,18 +444,7 @@ class RandomWMethodEqOracle(Oracle):
                 if target in access_sequences:
                     continue
                 word = access_sequences[state] + (letter,)
-                if self._is_known(word):
+                if self.sul.query(word) is not None:
                     access_sequences[target] = word
                     queue.append(target)
         return list(access_sequences.values())
-
-    def _is_known(self, word):
-        self.sul.pre()
-        known = True
-        for letter in word:
-            self.num_steps += 1
-            if self.sul.step(letter) is None:
-                known = False
-                break
-        self.sul.post()
-        return known

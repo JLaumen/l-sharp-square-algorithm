@@ -102,8 +102,8 @@ private:
     }
     void mark_informative(int node);
     void check_accepting_closed(int node, Output output) const;
-    // Whether the node or a stored descendant has the given output.
-    bool leads_to(int node, Output target) const;
+    // Whether the node or a stored descendant is rejecting.
+    bool leads_to_rejecting(int node) const;
     bool compare_subtrees(int first, int second) const;
 
     int alphabet_size_;
