@@ -30,7 +30,7 @@ public class Explorer extends SystemRunner {
     private final List<int[]> states = new ArrayList<>();
     private final Map<IntBuffer, Integer> stateNumbers = new HashMap<>();
 
-    private Explorer(String[] arguments) throws ReflectiveOperationException {
+    protected Explorer(String[] arguments) throws ReflectiveOperationException {
         super(arguments);
         system = constructor.newInstance();
         for (Field field : constructor.getDeclaringClass().getDeclaredFields()) {

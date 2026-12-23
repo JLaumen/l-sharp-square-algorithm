@@ -40,6 +40,11 @@ abstract class SystemRunner {
     /** Returns the number of the result after giving the input to the system prepared for the given number. */
     protected abstract int target(int number, int input) throws ReflectiveOperationException;
 
+    /** Returns the result that is printed for a legal input. */
+    protected String result(int number, int input, boolean bug) throws ReflectiveOperationException {
+        return String.valueOf(bug ? BUG : target(number, input));
+    }
+
     private String successors(int number) throws ReflectiveOperationException {
         StringBuilder line = new StringBuilder();
         for (int input = 0; input < inputs.length; ++input) {
@@ -53,7 +58,7 @@ abstract class SystemRunner {
             }
             // Errors.java prints this for the bug of the benchmark only.
             boolean bug = systemOutput.size() > 0 && systemOutput.toString().lines().anyMatch("error"::equals);
-            line.append(input).append(':').append(bug ? BUG : target(number, input)).append(' ');
+            line.append(input).append(':').append(result(number, input, bug)).append(' ');
         }
         return line.toString();
     }

@@ -220,3 +220,24 @@ may have to be increased as well. A larger lookahead merges fewer words wrongly,
 |            | `--walk-length`     | 100     | Maximal length of a random walk, and of the words that the search extends |
 | `random`   | `--walks-per-state` | 900     | Number of random walks per word that leads to a state of the hypothesis, over the whole run |
 |            | `--walk-length`     | 30      | Maximal length of a random walk |
+
+---
+
+## Running the Algorithm of the Paper
+
+The Docker image can also run the algorithm of the paper, with its own Python environment in `/venv-paper`. Run, for
+example, the setup UNR (1), FDR (2) or ADR (3) of a benchmark:
+
+```bash
+/venv-paper/bin/python paper_main.py -B m164 -T 1
+```
+
+`paper_main.py` runs the unchanged algorithm of the paper's repository, but with one Java process instead of one or two
+per step. The outputs and counted queries are the same. The paper's own script, without this change, is
+`original_main.py`:
+
+```bash
+/venv-paper/bin/python original_main.py -B m164 -T 1
+```
+
+It writes its results to the directory `output`.

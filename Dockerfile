@@ -48,15 +48,25 @@ RUN for benchmark in \
         (cd "$benchmark" && javac "${benchmark##*/}_Reach.java") || exit 1; \
     done
 
+# The paper's code needs Python 3.9 and other versions of the packages, so it gets its own environment.
+# Its package stopit needs pkg_resources from setuptools.
+ENV UV_PYTHON_INSTALL_DIR=/python
+RUN python -m pip install uv \
+    && uv venv --python 3.9 /venv-paper \
+    && uv pip install --python /venv-paper/bin/python \
+        -r /Papers-2025-MODELS-Automata-Bug-Description/requirements.txt "setuptools<81"
+
 # Install the L#-square learner from this checkout.
 COPY CMakeLists.txt pyproject.toml README.md /l-sharp-square-algorithm/
 COPY cpp /l-sharp-square-algorithm/cpp
 COPY src /l-sharp-square-algorithm/src
 RUN python -m pip install /l-sharp-square-algorithm
 
-# Add the benchmark scripts to the RERS repository.
+# Add the benchmark scripts to the RERS repository. The paper's main.py is kept as original_main.py.
+RUN mv /Papers-2025-MODELS-Automata-Bug-Description/main.py \
+    /Papers-2025-MODELS-Automata-Bug-Description/original_main.py
 COPY rers_benchmarks/*.py rers_benchmarks/*.java /Papers-2025-MODELS-Automata-Bug-Description/
 WORKDIR /Papers-2025-MODELS-Automata-Bug-Description
-RUN javac Explorer.java Replayer.java
+RUN javac Explorer.java BugExplorer.java Replayer.java
 
 CMD ["/bin/bash"]
