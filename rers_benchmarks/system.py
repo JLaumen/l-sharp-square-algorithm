@@ -1,12 +1,13 @@
 """The RERS systems as three-valued teachers."""
 
 import subprocess
+from array import array
 from pathlib import Path
 
 from aalpy.base import SUL
 
 SYSTEMS = Path("rers2019/IndReachabilityRers2019")
-EXPLORER = Path(__file__).parent  # Directory of the compiled Explorer.java.
+PROGRAMS = Path(__file__).parent  # Directory of the compiled Explorer.java and Replayer.java.
 
 
 class TransitionSystem(SUL):
@@ -64,14 +65,70 @@ class TransitionSystem(SUL):
         return None if self.state is None else self.state == self.BUG
 
 
+class WordSystem(TransitionSystem):
+    """A system that can only be restarted and given inputs, so that its states are not known.
+
+    The numbers of the states stand for words instead: 0 is the empty word, and every other word that is legal and
+    does not reach the bug gets the next number, even if it leads to the same state as another one. Exploring a word
+    tests each of its extensions by one input, and each test restarts the system.
+
+    Attributes:
+        lengths: The length per word.
+        explored: Per length, three arrays with the previous word, the number of the last input and the resulting
+            word, or ``BUG``, for all legal extensions of explored words of this length.
+        resets: Number of times that the system was started.
+        steps: Number of inputs that it was given.
+    """
+
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        # There can be millions of words, so their properties are stored in arrays.
+        self.lengths = array("q", [0])
+        self._previous = array("q", [0])
+        self._last_letters = array("q", [0])
+        self._letters = {letter: number for number, letter in enumerate(self.alphabet)}
+        self.explored = []
+        self.resets = 0
+        self.steps = 0
+
+    def explore(self, states):
+        words = [word for word in dict.fromkeys(states) if word not in self.transitions]
+        super().explore(words)
+        for word in words:
+            length = self.lengths[word]
+            self.resets += len(self.alphabet)
+            self.steps += len(self.alphabet) * (length + 1)
+            if length == len(self.explored):
+                self.explored.append((array("q"), array("q"), array("q")))
+            words_of_length, letters, targets = self.explored[length]
+            for letter, target in self.transitions[word].items():
+                words_of_length.append(word)
+                letters.append(self._letters[letter])
+                targets.append(target)
+                if target != self.BUG:
+                    assert target == len(self.lengths)
+                    self.lengths.append(length + 1)
+                    self._previous.append(word)
+                    self._last_letters.append(self._letters[letter])
+
+    def word(self, number):
+        letters = []
+        while number:
+            letters.append(self.alphabet[self._last_letters[number]])
+            number = self._previous[number]
+        return tuple(reversed(letters))
+
+
 class RersSystem(TransitionSystem):
     """A RERS benchmark, run by one Java process. Use it as a context manager to stop that process."""
+
+    PROGRAM = "Explorer"
 
     def __init__(self, benchmark, alphabet):
         super().__init__(alphabet)
         [directory] = SYSTEMS.glob(f"*/{benchmark}")
         self._process = subprocess.Popen(
-            ["java", "-cp", f"{directory}:{EXPLORER}", "Explorer", f"{benchmark}_Reach", ",".join(alphabet)],
+            ["java", "-cp", f"{directory}:{PROGRAMS}", self.PROGRAM, f"{benchmark}_Reach", ",".join(alphabet)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def compute_successors(self, states):
@@ -100,3 +157,9 @@ class RersSystem(TransitionSystem):
 
     def __exit__(self, *exception):
         self.close()
+
+
+class BlackBoxRersSystem(WordSystem, RersSystem):
+    """A RERS benchmark of which only the outputs are used."""
+
+    PROGRAM = "Replayer"

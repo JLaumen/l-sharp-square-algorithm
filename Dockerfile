@@ -24,7 +24,7 @@ ENV PATH=/venv/bin:$PATH
 
 # Install Python dependencies.
 RUN python -m pip install --upgrade pip \
-    && python -m pip install aalpy==1.6.2
+    && python -m pip install aalpy==1.6.2 "numpy>=2"
 
 # Download repo.
 RUN git clone \
@@ -127,8 +127,9 @@ COPY src /l-sharp-square-algorithm/src
 RUN python -m pip install /l-sharp-square-algorithm
 
 # Add the benchmark scripts to the RERS repository.
-COPY rers_benchmarks/*.py rers_benchmarks/Explorer.java /Papers-2025-MODELS-Automata-Bug-Description/
-RUN javac /Papers-2025-MODELS-Automata-Bug-Description/Explorer.java
+COPY rers_benchmarks/*.py rers_benchmarks/*.java /Papers-2025-MODELS-Automata-Bug-Description/
+RUN javac /Papers-2025-MODELS-Automata-Bug-Description/Explorer.java \
+    /Papers-2025-MODELS-Automata-Bug-Description/Replayer.java
 
 # Final working directory.
 WORKDIR /Papers-2025-MODELS-Automata-Bug-Description

@@ -13,27 +13,50 @@ from data.counter_examples import counter_examples_dict
 
 from lsharp_square import learn
 from lsharp_square.benchmarking import call_with_timeout
-from oracle import RandomWMethodEqOracle, StateSearchEqOracle
-from system import RersSystem
+from oracle import BlackBoxEqOracle, RandomWMethodEqOracle, StateSearchEqOracle
+from system import BlackBoxRersSystem, RersSystem
 
 BENCHMARKS = ["m24", "m45", "m54", "m55", "m76", "m95", "m135", "m158", "m159", "m164", "m172", "m181", "m183", "m185",
               "m201", "m22", "m27", "m41", "m106", "m131", "m132", "m167", "m173", "m182", "m189", "m196", "m199"]
 
 
-def run(benchmark, oracle_name, max_states):
-    """Return the learned DFA as text, its size, the time in seconds and the length up to which it was checked."""
+# The options of each oracle with their defaults. Larger numbers find more counterexamples, but take more time.
+ORACLE_OPTIONS = {
+    "search": {"max_states": 100_000, "walk_length": 1000},
+    "blackbox": {"max_words": 60_000, "lookahead": 2, "walk_length": 100},
+    "random": {"walks_per_state": 900, "walk_length": 30},
+}
+OPTION_HELP = {
+    "max_states": "maximal number of newly explored system states per equivalence query",
+    "max_words": "maximal number of newly explored words per equivalence query",
+    "lookahead": "number of inputs after which the outputs of equivalent words are compared",
+    "walks_per_state": "number of random walks per state of the hypothesis",
+    "walk_length": "maximal length of a random walk",
+}
+COLUMNS = ["automaton_size", "total_time", "checked_length", "resets", "steps"]
+
+
+def make_oracle(name, system, traces, options):
+    if name == "search":
+        return StateSearchEqOracle(system, **options)
+    if name == "blackbox":
+        return BlackBoxEqOracle(system, traces=[trace for _, trace in traces], **options)
+    return RandomWMethodEqOracle(system.alphabet, system, traces, **options)
+
+
+def run(benchmark, oracle_name, options):
+    """Return the learned DFA as text and a dictionary with the values of the columns."""
     random.seed(0)
-    with RersSystem(benchmark, alphabets[benchmark]) as system:
-        if oracle_name == "search":
-            oracle = StateSearchEqOracle(system, max_states)
-        else:
-            oracle = RandomWMethodEqOracle(system.alphabet, system, counter_examples_dict[benchmark]["1"],
-                                           walks_per_state=900, walk_len=30)
+    system_class = BlackBoxRersSystem if oracle_name == "blackbox" else RersSystem
+    with system_class(benchmark, alphabets[benchmark]) as system:
+        oracle = make_oracle(oracle_name, system, counter_examples_dict[benchmark]["1"], options)
         result = learn(system.alphabet, system.query, oracle.find_cex, single_accepting_sink=True)
-    checked_length = ""
-    if oracle_name == "search":
-        checked_length = "all" if oracle.checked_length == math.inf else oracle.checked_length
-    return str(result.dfa), result.dfa.size, result.stats.total_time, checked_length
+    values = {"automaton_size": result.dfa.size, "total_time": result.stats.total_time}
+    if oracle_name != "random":
+        values["checked_length"] = "all" if oracle.checked_length == math.inf else oracle.checked_length
+    if oracle_name == "blackbox":
+        values |= {"resets": system.resets, "steps": system.steps}
+    return str(result.dfa), values
 
 
 def main():
@@ -42,40 +65,50 @@ def main():
                         help="a benchmark such as m24 (default), or 'all'")
     parser.add_argument("-t", "--timeout", type=int, default=200,
                         help="timeout per benchmark in seconds (default: %(default)s)")
-    parser.add_argument("--oracle", choices=["search", "random"], default="search",
-                        help="search the states of the system (default), or test random words")
-    parser.add_argument("--max-states", type=int, default=100_000,
-                        help="number of system states that the search may explore (default: %(default)s)")
-    options = parser.parse_args()
-    if options.timeout < 1 or options.max_states < 1:
-        parser.error("the timeout and the number of states must be positive")
+    parser.add_argument("--oracle", choices=ORACLE_OPTIONS, default="search",
+                        help="search the states of the system (default), use only its outputs, or test random words")
+    for option, description in OPTION_HELP.items():
+        defaults = ", ".join(f"{oracle}: {options[option]}" for oracle, options in ORACLE_OPTIONS.items()
+                             if option in options)
+        parser.add_argument(f"--{option.replace('_', '-')}", type=int, metavar="N",
+                            help=f"{description} (default for {defaults})")
+    arguments = parser.parse_args()
+    given = {option: value for option in OPTION_HELP if (value := getattr(arguments, option)) is not None}
+    for option in given.keys() - ORACLE_OPTIONS[arguments.oracle].keys():
+        parser.error(f"--{option.replace('_', '-')} is not an option of the oracle '{arguments.oracle}'")
+    if min(arguments.timeout, *given.values(), 1) < 1:
+        parser.error("the timeout and the options of the oracle must be positive")
+    options = ORACLE_OPTIONS[arguments.oracle] | given
 
     def run_with_timeout(benchmark):
-        return call_with_timeout(run, benchmark, options.oracle, options.max_states, timeout=options.timeout)
+        return call_with_timeout(run, benchmark, arguments.oracle, options, timeout=arguments.timeout)
 
-    if options.benchmark == "all":
-        print("benchmark,automaton_size,total_time,checked_length", flush=True)
+    if arguments.benchmark == "all":
+        print(",".join(["benchmark", *COLUMNS]), flush=True)
         for benchmark in BENCHMARKS:
             try:
-                _, size, total_time, checked_length = run_with_timeout(benchmark)
+                _, values = run_with_timeout(benchmark)
             except TimeoutError:
-                size, total_time, checked_length = 0, options.timeout, ""
-            print(f"{benchmark},{size},{total_time},{checked_length}", flush=True)
+                values = {"automaton_size": 0, "total_time": arguments.timeout}
+            print(",".join([benchmark, *(str(values.get(column, "")) for column in COLUMNS)]), flush=True)
         return
 
-    print(f"Running benchmark {options.benchmark}\n", flush=True)
+    print(f"Running benchmark {arguments.benchmark}\n", flush=True)
     try:
-        dfa, size, total_time, checked_length = run_with_timeout(options.benchmark)
+        dfa, values = run_with_timeout(arguments.benchmark)
     except TimeoutError:
-        raise SystemExit(f"Timeout after {options.timeout} seconds") from None
+        raise SystemExit(f"Timeout after {arguments.timeout} seconds") from None
     print("Learned DFA:")
     print(dfa)
-    print(f"States: {size}")
-    print(f"Total time: {total_time}")
+    print(f"States: {values['automaton_size']}")
+    print(f"Total time: {values['total_time']}")
+    if "resets" in values:
+        print(f"Restarts: {values['resets']}, inputs: {values['steps']}")
+    checked_length = values.get("checked_length")
     if checked_length == "all":
         print("The DFA is correct for all words")
-    elif checked_length != "":
-        print(f"The DFA is correct for all words of up to {checked_length} symbols; longer words were tested randomly")
+    elif checked_length is not None:
+        print(f"The DFA is correct for all words of up to {checked_length} symbols; longer words were partly tested")
 
 
 if __name__ == "__main__":

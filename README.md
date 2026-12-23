@@ -127,10 +127,19 @@ These benchmarks learn bug descriptions for the RERS 2019 systems of
 [Automata Models for Effective Bug Description](https://github.com/bThink-BGU/Papers-2025-MODELS-Automata-Bug-Description).
 The scripts are in `rers_benchmarks/`.
 
-Equivalence queries are answered by running the system; no model of it is needed. The oracle searches the reachable pairs
-of a state of the system and a state of the hypothesis. If the system has few reachable states, the search is complete
-and the learned DFA is correct for all words. Otherwise, the DFA is correct for all words up to a certain length, and
-longer words are tested by random walks over legal inputs, so it can still be wrong for some of them.
+Equivalence queries are answered by running the system; no model of it is needed. There are three oracles:
+
+- `search` (default) reads the state of the system. It searches the reachable pairs of a state of the system and a state
+  of the hypothesis. If the system has few reachable states, the search is complete and the learned DFA is correct for
+  all words.
+- `blackbox` only restarts the system, gives it inputs and observes the outputs. It treats two words as equivalent if
+  they lead to the same state of the hypothesis and have the same outputs after all further words of up to a few inputs.
+  It extends one word per class of equivalent words, then two, four, and so on. It also uses the known trace that leads
+  to the bug.
+- `random` tests random words around the states of the hypothesis. It misses many counterexamples.
+
+If `search` or `blackbox` does not cover the complete system, the DFA is correct for all words up to a certain length.
+Longer words are partly tested, also by random walks over legal inputs, so the DFA can still be wrong for some of them.
 
 ## Setup
 
@@ -169,9 +178,11 @@ results.csv
 ```
 
 The column `checked_length` contains the length up to which the learned DFA is known to be correct, or `all` if it is
-correct for all words. Benchmarks that reach the timeout have size 0.
+correct for all words. The columns `resets` and `steps` contain the number of times that the `blackbox` oracle and the
+learner together started the system, and the number of inputs that they gave it. Benchmarks that reach the timeout have
+size 0.
 
-This takes roughly eight minutes.
+This takes roughly eight minutes, or eleven minutes with `--oracle blackbox`.
 
 ---
 
@@ -194,9 +205,18 @@ This example should finish within a few seconds.
 - `-t [SECONDS]`  
   Timeout per benchmark (default: 200 seconds).
 
-- `--max-states [STATES]`  
-  Number of system states that the oracle may explore (default: 100000). A larger number gives a larger checked length,
-  but takes more time and memory.
+- `--oracle [ORACLE]`  
+  The equivalence oracle: `search` (default), `blackbox` or `random`.
 
-- `--oracle random`  
-  Use the random equivalence oracle instead, which misses many counterexamples.
+Each oracle has its own options. Larger limits find more counterexamples, but take more time and memory, so the timeout
+may have to be increased as well. A larger lookahead merges fewer words wrongly, but leaves fewer words to search deeper.
+
+| Oracle     | Option              | Default | Meaning |
+|------------|---------------------|---------|---------|
+| `search`   | `--max-states`      | 100000  | Number of new system states that may be explored per equivalence query |
+|            | `--walk-length`     | 1000    | Maximal length of a random walk |
+| `blackbox` | `--max-words`       | 60000   | Number of new words that may be explored per equivalence query |
+|            | `--lookahead`       | 2       | Number of inputs after which the outputs of equivalent words are compared |
+|            | `--walk-length`     | 100     | Maximal length of a random walk, and of the words that the search extends |
+| `random`   | `--walks-per-state` | 900     | Number of random walks per state of the hypothesis |
+|            | `--walk-length`     | 30      | Maximal length of a random walk |

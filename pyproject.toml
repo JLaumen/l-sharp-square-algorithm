@@ -13,7 +13,7 @@ dependencies = ["aalpy>=1.5.1"]
 
 [project.optional-dependencies]
 benchmarks = ["matplotlib>=3.10"]
-test = ["pytest>=8"]
+test = ["pytest>=8", "numpy>=2"]
 
 [tool.scikit-build]
 minimum-version = "0.10"

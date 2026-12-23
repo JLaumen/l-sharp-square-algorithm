@@ -7,8 +7,8 @@ import random
 import pytest
 
 from lsharp_square import learn
-from oracle import StateSearchEqOracle
-from system import TransitionSystem
+from oracle import BlackBoxEqOracle, StateSearchEqOracle
+from system import TransitionSystem, WordSystem
 
 
 class RandomSystem(TransitionSystem):
@@ -35,6 +35,26 @@ class Counter(TransitionSystem):
     def compute_successors(self, states):
         return [{"next": state + 1, "stop": self.BUG if state and state % self.period == 0 else state + 1}
                 for state in states]
+
+
+class BlackBox(WordSystem):
+    """Tests words on another system, of which only the outputs are used."""
+
+    def __init__(self, system):
+        super().__init__(system.alphabet)
+        self.system = system
+
+    def compute_successors(self, states):
+        successors = []
+        number = len(self.lengths)
+        for state in states:
+            outputs = {letter: self.system.query((*self.word(state), letter)) for letter in self.alphabet}
+            successors.append({})
+            for letter, output in outputs.items():
+                if output is not None:
+                    successors[-1][letter] = self.BUG if output else number
+                    number += not output
+        return successors
 
 
 def learn_system(system, oracle):
@@ -83,9 +103,17 @@ def test_finite_systems_are_checked_completely(seed):
 def test_limit_on_infinite_system():
     system = Counter(period=3)
     oracle = StateSearchEqOracle(system, 50)
-    dfa = learn_system(system, oracle)
+    explored = []
+
+    def find_counterexample(hypothesis):
+        before = len(system.transitions)
+        counterexample = oracle.find_cex(hypothesis)
+        explored.append(len(system.transitions) - before)
+        return counterexample
+
+    dfa = learn(system.alphabet, system.query, find_counterexample, single_accepting_sink=True).dfa
     assert dfa.size == 5  # The initial state, the three remainders and the accepting state.
-    assert len(system.transitions) <= 50
+    assert max(explored) <= 50
     assert 8 <= oracle.checked_length < math.inf
     assert shortest_counterexample(system, dfa, 10) is None
 
@@ -94,9 +122,7 @@ def test_random_walks_find_counterexamples_beyond_the_search():
     system = Counter(period=90)
     oracle = StateSearchEqOracle(system, 100)
     oracle.CHUNK = 4  # Fewer parallel walks, so that each of them can be longer.
-    never_accepting = learn(system.alphabet, lambda word: False if system.query(word) is False else None,
-                            lambda dfa: None, single_accepting_sink=True).dfa
-    counterexample = oracle.find_cex(never_accepting)
+    counterexample = oracle.find_cex(never_accepting(Counter(period=90)))
     assert oracle.checked_length == 80
     assert len(counterexample) == 91
     assert system.query(counterexample) is True
@@ -110,3 +136,67 @@ def test_words_after_a_bug_or_illegal_input_are_unknown():
     assert system.query(("b",)) is None
     assert system.query(("a", "a")) is None
     assert system.query(("b", "a")) is None
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_black_box_oracle_agrees_with_state_search(seed):
+    system = RandomSystem(seed)
+    black_box = BlackBox(system)
+    dfa = learn_system(black_box, BlackBoxEqOracle(black_box, 1000, lookahead=3))
+    assert StateSearchEqOracle(system, 100).find_cex(dfa) is None
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_checked_length_of_black_box_oracle(seed):
+    system = RandomSystem(seed)
+    black_box = BlackBox(system)
+    oracle = BlackBoxEqOracle(black_box, 30, lookahead=1)
+    dfa = learn_system(black_box, oracle)
+    assert shortest_counterexample(system, dfa, min(oracle.checked_length, 7)) is None
+
+
+def never_accepting(system):
+    """A hypothesis that agrees with the system on all words that do not reach a bug."""
+    return learn(system.alphabet, lambda word: False if system.query(word) is False else None, lambda dfa: None,
+                 single_accepting_sink=True).dfa
+
+
+def test_black_box_walks_find_differences_beyond_the_lookahead():
+    system = Counter(period=40)
+    oracle = BlackBoxEqOracle(BlackBox(system), 1000, lookahead=2)
+    oracle.CHUNK = 4  # Fewer parallel walks, so that each of them can be longer.
+    counterexample = oracle.find_cex(never_accepting(system))
+    assert len(counterexample) >= 41
+    assert system.query(counterexample) is True
+    assert oracle.checked_length < 41
+
+
+def test_black_box_oracle_tests_the_known_trace():
+    system = Counter(period=200)
+    trace = ("next",) * 200 + ("stop",)
+    hypothesis = never_accepting(system)
+    assert BlackBoxEqOracle(BlackBox(system), 1).find_cex(hypothesis) is None
+    assert BlackBoxEqOracle(BlackBox(system), 1, traces=[trace]).find_cex(hypothesis) == trace
+
+
+def test_black_box_words_stay_short_if_few_words_are_legal():
+    class Cycle(TransitionSystem):
+        def compute_successors(self, states):
+            return [{"a": (state + 1) % 3} for state in states]
+
+    black_box = BlackBox(Cycle(["a", "b"]))
+    oracle = BlackBoxEqOracle(black_box, 10_000, lookahead=2, walk_length=20)
+    assert oracle.find_cex(never_accepting(Cycle(["a", "b"]))) is None
+    assert 20 <= oracle.checked_length < math.inf
+    # A walk of 20 inputs can start in a word of length 20, and the last word is extended by one input.
+    assert max(black_box.lengths) <= 41
+
+
+def test_restarts_and_inputs_of_a_black_box():
+    black_box = BlackBox(Counter(period=5))
+    assert black_box.query(("next", "next", "next")) is False
+    # The empty word and those of length 1 and 2 are extended by both inputs.
+    assert black_box.resets == 6
+    assert black_box.steps == 2 * (1 + 2 + 3)
+    assert black_box.query(("next", "stop")) is False  # Known by now.
+    assert black_box.resets == 6
